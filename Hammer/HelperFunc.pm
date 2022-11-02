@@ -5,11 +5,22 @@ use warnings;
 
 use Exporter 'import';
 our @EXPORT_OK = qw(first any all findkey mapvalues genxmltag
-                    priority_key_order);
+                    priority_key_order first_index);
 
 sub first(&@) { my $c = shift; ($c->($_) and return $_) foreach @_ }
 sub any(&@) { my $c = shift; ($c->($_) and return 1) foreach @_ }
 sub all(&@) { my $c = shift; ($c->($_) or return) foreach @_; 1 }
+
+sub first_index(&@) {
+  my $c = shift;
+  my $idx = 0;
+  foreach (@_) {
+    return $idx if $c->($_);
+    $idx++;
+  }
+
+  return -1;
+}
 
 sub findkey {
   my ($h, @keys) = @_;

@@ -11,6 +11,7 @@ use File::Copy;
 use File::Path qw(make_path);
 use Git::Repository;
 use Hammer::Project::Status;
+use Hammer::HelperFunc qw(first_index);
 
 sub is_commit_hash { shift =~ /^[0-9a-fA-F]{40}$/ }
 
@@ -336,6 +337,95 @@ sub git_head
   my $git = $self->git($self->{_stderr});
   return undef unless defined $git;
   return $git->rev_parse('HEAD');
+}
+
+sub git_path
+{
+  my ($self, $relpath) = @_;
+  my $git = $self->git($self->{_stderr});
+  return undef unless defined $git;
+  my $path = $git->command('rev-parse','--git-path',$relpath)->final_output();
+  $path = catfile($self->{path}, $path) unless $path =~ m/^\//;
+  return $path;
+}
+
+sub find_sub_projects {
+  my ($self, $all_projects) = @_;
+
+  my $self_path = $self->{path};
+  $self_path = './' . $self_path unless $self_path =~ m/^\./;
+  $self_path = $self_path . '/' unless $self_path =~ m/\/$/;
+
+  my @subprojects;
+
+  foreach (@$all_projects) {
+    my $path = $_->{path};
+    next unless $path;
+    next if $self->{name} eq $_->{name};
+    $path = './' . $path unless $path =~ m/^\./;
+    $path = $path . '/' unless $path =~ m/\/$/;
+
+    next unless $path =~ s/^$self_path//;
+
+    push @subprojects, { project => $_, rel_path => $path };
+  }
+
+  return \@subprojects;
+}
+
+sub update_ham_git_excludes {
+  my ($self) = shift;
+  my @paths = @_;
+  my @exclude_lines;
+
+  my $exclude_file = $self->git_path("info/exclude");
+
+  if (open(my $fh, '<', $exclude_file))
+    {
+      @exclude_lines = <$fh>;
+      close($fh);
+    }
+
+  my $ham_section_start =
+    first_index { $_ =~ /^#HAM_EXCLUDES_BEGIN/ } @exclude_lines;
+  my $ham_section_end   =
+    first_index { $_ =~ /^#HAM_EXCLUDES_END/   } @exclude_lines;
+
+  my @misc_excludes;
+  if ($ham_section_start != -1 &&
+      $ham_section_end != -1 &&
+      $ham_section_start < $ham_section_end)
+    {
+      @misc_excludes = (
+        @exclude_lines[0..($ham_section_start-1)],
+        @exclude_lines[($ham_section_end+1)..$#exclude_lines],
+      );
+    }
+  else
+    {
+      @misc_excludes = @exclude_lines;
+    }
+
+  my @ham_excludes;
+  @ham_excludes = (
+    "#HAM_EXCLUDES_BEGIN\n",
+    (map { "/$_\n" } sort @paths),
+    "#HAM_EXCLUDES_END\n"
+  ) if @paths;
+
+  my @new_exclude_lines = (
+    @misc_excludes,
+    @ham_excludes,
+  );
+
+  open(my $fh, '>', $exclude_file) or
+    die "Unable to open '$exclude_file': $!";
+
+  print $fh $_ foreach @new_exclude_lines;
+
+  close($fh);
+
+  return 0;
 }
 
 ## do a conditional checkout for sync

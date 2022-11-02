@@ -1157,6 +1157,8 @@ $commands->add(sync => {
                        the local repositories unusable.| ],
     [ 'force-local-update', q|Force update of local projects although
                               updates indicate no changes.| ],
+    [ 'no-apply-excludes', q|Skip adding projects that are located within
+                             other projects to .git/info/exclude| ],
     [ 'exclude-manifest', q|Do not sync manifest repositories.| ],
     [ 'ignore-untracked', q|Do not skip working copy update because of
                             untracked files. DEPRECATED: It's the default now.| ],
@@ -1253,10 +1255,25 @@ sub cmd_sync
       next unless $_->{remote_has_updates} || $proj_with_updates == -1;
       $_->prepare($opts);
     }
-    print_errors(exit => 128);
   } else {
     print STDERR "No updates available.\n";
   }
+
+  unless ($opts->{'no-apply-excludes'}) {
+    foreach (@$projects) {
+      my $subprojects = $_->find_sub_projects($all_projects);
+
+      my @ignore_paths = map { $_->{rel_path} } @$subprojects;
+
+      # If there's a project sitting in the ham root then ignore the .ham sub
+      # directory
+      push @ignore_paths, ".ham" if $_->{path} eq ".";
+
+      $_->update_ham_git_excludes(@ignore_paths);
+    }
+  }
+
+  print_errors(exit => 128);
 
   return 0;
 }
