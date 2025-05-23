@@ -62,7 +62,13 @@ sub new_from_file
           {
             if ($tagname eq "linkfile")
               {
-                die "$file: <linkfile> not supported";
+                die "$file: <linkfile> needs attributes 'src' and 'dest'"
+                  unless defined($attr{src}) && $attr{src} ne ""
+                  && defined($attr{dest}) && $attr{dest} ne "";
+
+                push @{$self->{project}->{$current_project}->{linkfiles}}, { %attr };
+
+                return;
               }
             elsif ($tagname eq "copyfile")
               {
@@ -103,7 +109,10 @@ sub new_from_file
                       unless $attr{optional} =~ /^(true|false)$/;
                   }
 
-                $self->{$tagname}->{$name} = { %attr };
+                $self->{$tagname}->{$name} = {
+                  %attr,
+                  linkfiles => [],
+                };
                 return;
               }
             elsif ($tagname eq "default")
@@ -151,7 +160,7 @@ sub toxml
   # Generate default tag if any
   if (my %defaults = %{$self->{default}})
     {
-      push @elements, genxmltag("default", %defaults), "";
+      push @elements, genxmltag("default", undef, %defaults), "";
     }
 
   # Generate all *remote and *project tags
@@ -166,13 +175,29 @@ sub toxml
             {
               $any = 1;
 
-              my $instance = $self->{$tag}{$name};
+              my %instance = %{$self->{$tag}{$name}};
 
-              if ($type eq "project" && $name ne $instance->{name}) {
-                $instance->{project_name} = $name;
-              }
+              my $inner = undef;
 
-              push @elements, genxmltag($tag, %$instance);
+              if ($type eq "project")
+                {
+                  if ($name ne $instance{name})
+                    {
+                      $instance{project_name} = $name;
+                    }
+
+                  if ($prefix eq "" && @{$instance{linkfiles}})
+                    {
+                      $inner = "";
+                      $inner .= genxmltag("linkfile",undef,$_)
+                        foreach (@{$instance{linkfiles}});
+                    }
+
+                  # Not an attribute remove it
+                  delete $instance{linkfiles};
+                }
+
+              push @elements, genxmltag($tag, $inner, %instance);
             }
 
           push @elements, "" if $any;
@@ -354,7 +379,7 @@ sub _add {
 sub add_project {
   my $self = shift;
 
-  $self->_add('project', [ qw(name path) ], { @_ });
+  $self->_add('project', [ qw(name path) ], { linkfiles => [], @_ });
 }
 
 sub add_remote {

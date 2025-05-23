@@ -375,6 +375,13 @@ sub get_downloaded_projects
   return [];
 }
 
+sub get_current_linkfiles
+{
+  my $p = read_ham_json_file('linkfiles_list');
+  return $p if ref $p eq 'ARRAY';
+  return [];
+}
+
 # write the list of currently downloaded projects
 # within the working copy (written during sync)
 sub write_downloaded_projects
@@ -387,6 +394,41 @@ sub write_downloaded_projects
     push @$prjs, { name => $p->{name}, path => $p->{path} };
   }
   write_ham_json_file($prjs, 'projects_list');
+}
+
+sub unlink_linkfiles
+{
+  foreach my $symlink (@{get_current_linkfiles()})
+    {
+      unlink $symlink if -l $symlink;
+    }
+}
+
+sub update_linkfiles
+{
+  my $projects = shift;
+
+  my $rb = repo_base();
+
+  my @linkfiles;
+
+  foreach my $p (@$projects)
+    {
+      foreach my $linkfile (@{$p->{linkfiles}})
+        {
+          push @linkfiles, $linkfile->{dest};
+
+          my $symlink_path = File::Spec->catdir($rb, $linkfile->{dest});
+          my $symlink_target = File::Spec->catdir($rb, $p->{path}, $linkfile->{src});
+
+          make_path(dirname($symlink_path));
+
+          unless(symlink $symlink_target, $symlink_path)
+            {
+              print STDERR "Warning: Unable to create linkfile $symlink_path";
+            }
+        }
+    }
 }
 
 # load the manifest infos from .ham/manifests_json and create a project
@@ -1168,6 +1210,10 @@ sub cmd_sync
   # Either reload projects, after manifest updates. Or for the first time if
   # manifests were excluded.
   my $projects = load_projects();
+  my $all_projects = [ values %$projects ];
+
+  unlink_linkfiles();
+
   cleanup_stale_projects($projects, $opts);
   $projects = filter_projects($projects, \@ARGV);
   $projects = [ sort { $a->{name} cmp $b->{name} } values %$projects ];
@@ -1179,6 +1225,8 @@ sub cmd_sync
     $q->queue(sub { $r->sync($opts); });
   }
   $q->work;
+
+  update_linkfiles($all_projects);
 
   # Unstash previously stashed manifest errors and infos if any
   unshift @$err, @manifest_err;

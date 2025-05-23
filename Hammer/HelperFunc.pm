@@ -46,6 +46,7 @@ sub priority_key_order {
 #          revision="xyz" />
 sub genxmltag {
   my $tagname = shift;
+  my $inner = shift;
   my %attrs = @_;
 
   # Sanity checks
@@ -69,8 +70,15 @@ sub genxmltag {
   my $ident = " " x length($xml);
   $xml .= join("\n$ident", @xmlattrs);
 
-  # End of tag
-  $xml .= " />";
+  if (defined($inner))
+    {
+      $xml .= " >\n" . $inner . "</${tagname}>";
+    }
+  else
+    {
+      # End of tag
+      $xml .= " />";
+    }
 
   return $xml;
 }
