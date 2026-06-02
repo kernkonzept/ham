@@ -69,3 +69,15 @@ Assuming you're using your distribution's perl installation.
   new perl installation
 - Perl modules you've installed through your distribution's package manager need
   to be updated as well.
+
+## Bug reporting
+
+If you encounter a bug with ham, report it "upstream", e.g. via github.com. Be
+sure to add the following information when reporting a bug:
+
+- command line used when encountering the bug
+- what happened
+- what you expect to happen
+- output of said bug
+- If you've installed the "packed" variant of ham, also include a copy of the
+  installed ham binary.
