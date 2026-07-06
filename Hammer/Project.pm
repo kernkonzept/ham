@@ -808,6 +808,16 @@ sub check_rev_list
   return 1;
 }
 
+## check if a commit exists in this project
+sub commit_exists {
+  my ($self, $commit) = @_;
+
+  # Doesn't output anything, return code 0 means commit exists
+  $self->git()->run('cat-file', '-e', $commit);
+
+  return !($? >> 8);
+}
+
 sub check_for_upload
 {
   my ($prj, $warn, $src_br, $dst_br, $approve_cb, $relax) = @_;
@@ -816,6 +826,11 @@ sub check_for_upload
 
   if (not $src_rev) {
     push @$warn, "$prj->{path}: branch has no branch $src_br, skipping.";
+    return 0;
+  }
+
+  if (is_commit_hash($src_br) && !$prj->commit_exists($src_br)) {
+    push @$warn, "$prj->{path}: commit id $src_br is not present, skipping.";
     return 0;
   }
 
