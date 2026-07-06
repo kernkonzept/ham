@@ -848,7 +848,10 @@ sub check_for_upload
   # skip if there is nothing to do
   return 0 if $src_rev eq $dst_rev;
 
-  my $merge_base = $r->run('merge-base', $dst_rev, $src_rev);
+  my $merge_base;
+
+  eval { $merge_base = $r->run('merge-base', $dst_rev, $src_rev) };
+
   if (!$merge_base) {
     $prj->logerr("$src_br is not derived from $rem_br");
     return 0;
