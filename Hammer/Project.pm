@@ -825,7 +825,7 @@ sub check_for_upload
   my $src_rev = $r->rev_parse($src_br);
 
   if (not $src_rev) {
-    push @$warn, "$prj->{path}: branch has no branch $src_br, skipping.";
+    push @$warn, "$prj->{path}: project has no branch $src_br, skipping.";
     return 0;
   }
 
@@ -841,7 +841,7 @@ sub check_for_upload
   my $dst_rev = $r->rev_parse($rem_br);
 
   if (not $dst_rev) {
-    push @$warn, "$prj->{path}: branch has no branch $remote/$dst_br, skipping.";
+    push @$warn, "$prj->{path}: project has no branch $remote/$dst_br, skipping.";
     return 0;
   }
 
