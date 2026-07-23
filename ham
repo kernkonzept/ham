@@ -717,6 +717,7 @@ $commands->add(init => {
     [ 'type=s', 'Set the type of the manifest repository management system (default gerrit)', { arg => '<repo type>' } ],
     [ 'file|f|m=s', 'Path to manifest file. If --url or --gerrit-url is given, path is relative to manifest repository root, otherwise it is treated as a local path.', { arg => '<manifest>' } ],
     [ 'default-revision=s', 'Ignore default revision from manifests, and use this instead.', { arg => '<default revision>' } ],
+    [ 'quirk-ignore-missing-manifest-file', 'Do not fail if the manifest file is not present in the repository.'],
     [ 'local-manifest|l=s@',
       qq|Set up local manifest entry (can be repeated for
         multiple entries). A local manifest descriptor consists of
@@ -1045,6 +1046,12 @@ sub cmd_init
     print STDERR "Preparing manifest\n";
     $manifest->prepare();
     print_errors(exit => 128);
+
+    die "Manifest $repo_dat_src is not present in manifest project.\n" .
+      "Please run ham purge and try again."
+      unless $opt->{"quirk-ignore-missing-manifest-file"} ||
+      -f "$repo_subdir/manifests/$repo_dat_src";
+
     symlink("manifests/$repo_dat_src", "$repo_subdir/manifest.xml");
 
     open my $u, ">$repo_subdir/manifests_json";
