@@ -1477,6 +1477,47 @@ sub cmd_info
   return $missing ? 1 : 0;
 }
 
+###### resolve-path ####################################
+$commands->add('resolve-path' => {
+  cmd  => \&cmd_resolve_path,
+  syn  => [
+    '%c <path-template>',
+    [ 'absolute|a', 'Make path absolute' ],
+  ],
+  desc => q(Resolves a path based on a path template.
+            A marker '${xxx}' at the beginning of the path-template is replaced
+            with the path of project with name "xxx". If no such marker is
+            present and the path-template is relative it is assumed to be
+            relative to the ham root.)
+});
+
+sub cmd_resolve_path
+{
+  my $opts = shift;
+
+  my $path_template = shift @ARGV;
+
+  my $path = $path_template;
+
+  if ($path =~ s/^\$\{([^}]+)\}//)
+    {
+      my $pname = $1;
+      my $projects = load_projects();
+
+      my $p = $projects->{$pname};
+
+      die "Project '$pname' not found." unless defined $p;
+
+      $path = File::Spec->catdir($p->{path}, $path);
+    }
+
+  $path = File::Spec->catdir(repo_base(), $path)
+    if $opts->{absolute} && $path !~ m,^/,;
+
+  print "$path\n";
+
+  return 0;
+}
 
 ###### remote #######################################
 $commands->add(
