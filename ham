@@ -719,13 +719,17 @@ $commands->add(init => {
     [ 'default-revision=s', 'Ignore default revision from manifests, and use this instead.', { arg => '<default revision>' } ],
     [ 'quirk-ignore-missing-manifest-file', 'Do not fail if the manifest file is not present in the repository.'],
     [ 'local-manifest|l=s@',
-      qq|Set up local manifest entry (can be repeated for
-        multiple entries). A local manifest descriptor consists of
-        comma-separated entries for giturl (or projectname), filename,
-        symlinkname, and a git branch name, where branch defaults to
-        manifest branch, symlink defaults to an enumerated variant of
-        filename, and filename defaults to default.xml.|,
-      { arg => '<url>[,<filename>[,<symlink>[,<branch>]]]' } ],
+      qq|Set up local manifest entry (can be specified multiple times for multiple entries).\r.\r
+        <project_or_url>: Gerrit project name or git url of local-manifest repository
+        (if value is not a url and --gerrit-url is set, value is relative to
+        the url from --gerrit-url)\r.\r
+        <filename>: path in repository to the local manifest xml
+        file to use (defaults to "default.xml")\r.\r
+        <symlink>: name of symlink in local-manifests directory from which
+        local-manifests are loaded in alphabetical order. (defaults filename
+        prefixed with an incremental number)\r.\r
+        <branch>: branch or ref in local-manifest project to use (defaults to --branch value). |,
+      { arg => '<project_or_url>[,<filename>[,<symlink>[,<branch>]]]' } ],
     $max_conns_option
   ],
   desc => "initialize $prog meta project in the current directory"
