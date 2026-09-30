@@ -380,9 +380,9 @@ sub sync_checkout
                                                  : $self->status->is_dirty;
       # avoid touching dirty local HEAD branches
       if (($head eq $self->{revision}) and $is_dirty) {
-        $self->loginfo("WARNING: your local working copy has changes, skipping fast-forward.",
-                       "         you may use 'git stash; git pull -r; git stash pop'",
-                       "         locally to resolve the problem.");
+        $self->logerr("WARNING: your local working copy has changes, skipping fast-forward.",
+                      "         you may use 'git stash; git pull -r; git stash pop'",
+                      "         locally to resolve the problem.");
         return 1;
       }
 
