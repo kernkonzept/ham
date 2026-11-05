@@ -536,7 +536,7 @@ sub check_ssh
 
   $checked_ssh_db{$host} = 1;
 
-  system("git ls-remote $baseurl > /dev/null");
+  system("git ls-remote $baseurl HEAD > /dev/null");
   if ($?) {
     print "ham: ssh returned with error with '$baseurl'\n";
     exit 1;
