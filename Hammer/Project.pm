@@ -530,10 +530,11 @@ sub check_ssh
 
   my ($baseurl) = @_;
 
-  return if defined $checked_ssh_db{$baseurl};
-  return unless $baseurl =~ /^(git\+)?ssh\:\/\//;
+  return unless $baseurl =~ m|^(?:git\+)?ssh://([^/]+)|;
+  my $host = $1;
+  return if defined $checked_ssh_db{$host};
 
-  $checked_ssh_db{$baseurl} = 1;
+  $checked_ssh_db{$host} = 1;
 
   system("git ls-remote $baseurl > /dev/null");
   if ($?) {
