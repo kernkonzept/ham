@@ -428,6 +428,32 @@ sub update_ham_git_excludes {
   return 0;
 }
 
+# Map the manifest revision to what ham checks out for it.
+#
+# Must be called after the fetch in sync(). A remote branch is checked out
+# as local branch of the same name, a tag or commit hash as detached HEAD.
+# Tags are tried before branches.
+#
+# \return list ($type, $local, $commit): $type is the type of revision (commit,
+#         tag or branch); $local is the local branch name, or 'HEAD' for a
+#         detached checkout; empty list if the revision is not available
+sub resolve_revision
+{
+  my ($self) = @_;
+  my $git = $self->git or return;
+  my $rev = $self->{revision};
+
+  return ('commit', 'HEAD', $rev) if is_commit_hash($rev);
+
+  my $commit = $git->rev_parse('--verify', '-q', "refs/tags/$rev^{commit}");
+  return ('tag', 'HEAD', $commit) if $commit;
+
+  $commit = $git->rev_parse('--verify', '-q', "refs/remotes/$self->{_remote}{name}/$rev^{commit}");
+  return ('branch', $rev, $commit) if $commit;
+
+  return;
+}
+
 ## do a conditional checkout for sync
 sub sync_checkout
 {
@@ -435,7 +461,10 @@ sub sync_checkout
   my $git = $self->git($self->{_stderr});
   return 0 unless defined $git;
 
-  my $head = $git->rev_parse('--abbrev-ref', 'HEAD');
+  if (not defined $self->{_remote} or not defined $self->{_remote}->{name}) {
+    $self->logerr("has no valid remote");
+    return 0;
+  }
 
   if (not defined $self->{revision}) {
     my $remote = $self->{remote} || 'origin';
@@ -450,79 +479,103 @@ sub sync_checkout
     }
   }
 
-  # return if we have already a valid checkout, don't touch the working copy
-  if (defined $self->{need_checkout}) {
-    delete $self->{need_checkout};
-    $self->checkout('--force', $self->{revision}.'^{tree}', '--', '.');
-  } elsif (defined $head) {
-    if ($opts->{rebase}) {
-      if ($head ne $self->{revision}) {
-        if (defined $opts->{upstream}) {
-          $self->checkout($self->{revision});
-          $head = $git->rev_parse('--abbrev-ref', 'HEAD');
-        } else {
-          $self->loginfo("not on branch $self->{revision}, skip rebase");
-          return 1;
-        }
-      }
-    } else {
-      my $is_dirty = $opts->{'ignore-untracked'} ? $self->status->is_dirty_ignore_untracked
-                                                 : $self->status->is_dirty;
-      # avoid touching dirty local HEAD branches
-      if (($head eq $self->{revision}) and $is_dirty) {
-        $self->logerr("WARNING: your local working copy has changes, skipping fast-forward.",
-                      "         you may use 'git stash; git pull -r; git stash pop'",
-                      "         locally to resolve the problem.");
-        return 1;
-      }
+  my ($revtype, $target_head, $commit) = $self->resolve_revision;
+  if (not defined $revtype) {
+    $self->logerr("has no branch, tag or commit named $self->{revision}");
+    return 0;
+  }
 
-      my $dst_br = is_commit_hash($self->{revision}) ? ("revision-" . $self->{revision}) : $self->{revision};
-      my $cmd = $self->git->command('pull', '--ff-only', $self->{_remote}->{name}, "$self->{revision}:$dst_br", {quiet => 1, fatal => [-128 ]});
-      $self->handle_output($cmd);
+  # Whether our revision is a tag or commit (provide as detached HEAD)
+  my $target_detached = $revtype eq 'tag' || $revtype eq 'commit';
+  my @checkout = $target_detached ? ('-q', '--detach', $commit) : ($target_head);
 
-      return 1;
-    }
+  # Currently checked out branch
+  my $head = $git->rev_parse('--abbrev-ref', 'HEAD');
 
-    my $remote = $self->{_remote}->{name};
-    my $remote_ref_n = "refs/remotes/$remote/$head";
-    my $remote_ref = $git->rev_parse($remote_ref_n);
-    if (not $remote_ref) {
-      $self->loginfo("no corresponding remote branch found ($head), skipping rebase");
-      return 1;
-    }
+  # Project was restored from attic
+  if (delete $self->{need_checkout}) {
+    # the tracked files were deleted when the project was moved to the
+    # attic: restore them, then check out the revision below
+    $self->checkout('--force', "$commit^{tree}", '--', '.');
 
-    my $o;
-    if (defined $opts->{upstream}) {
-      $o = $self->git->command("reset", "--hard", $remote_ref_n);
-    } else {
-      $o = $self->git->command('rebase', $remote_ref_n);
-    }
-
-    $self->handle_output($o);
+    print STDERR "checkout $self->{name} @ $self->{path} ($self->{revision})\n";
+    $self->checkout(@checkout);
     return 1;
   }
 
-  my $revision = $self->{revision};
-  print STDERR "checkout $self->{name} @ $self->{path} ($revision)\n";
-  if (not defined $revision) {
-    $self->logerr("has no revision to checkout");
-    return 0;
+  unless (defined $head) {
+    print STDERR "checkout $self->{name} @ $self->{path} ($self->{revision})\n";
+    $self->checkout(@checkout);
+    return 1;
   }
 
-  if (not defined $self->{_remote} or not defined $self->{_remote}->{name}) {
-    $self->logerr("has no valid remote");
-    return 0;
+  my $cmd;
+  if ($opts->{rebase}) {
+    if ($head ne $target_head) { # Not on right branch
+      if (not defined $opts->{upstream}) {
+        $self->loginfo("not on " . ($target_detached ? "a detached HEAD" : "branch $target_head") . ", skip rebase");
+        return 1;
+      }
+      print STDERR "checkout $self->{name} @ $self->{path} ($self->{revision})\n";
+      $self->checkout(@checkout);
+    }
+    $cmd = defined $opts->{upstream} ? $git->command('reset', '--hard', $commit)
+                                     : $git->command('rebase', $commit);
+  } elsif ($head ne $target_head) {
+    # Different branch checked out
+    # or $head is detached and $target_head isn't
+    # or $head isn't detached but $target_head is
+
+    # If revision is not a branch, there's no local branch to update. Skip.
+    if ($target_detached) {
+      print STDERR "$self->{name} @ $self->{path}: Revision is not a branch, nothing to update.\n";
+      return 1;
+    }
+
+    # a different branch is checked out: only update the local branch
+    $cmd = $git->command('fetch', '.', "$commit:refs/heads/$target_head", {quiet => 1, fatal => [-128]});
+  } else {
+    # If branch is already checked out
+    # or both $head and $target_head are detached.
+
+    # If revision is not a branch and we're already at the right commit in
+    # detached HEAD state, then nothing to do.
+    if ($target_detached && $git->rev_parse('HEAD') eq $commit) {
+      print STDERR "$self->{name} @ $self->{path}: already at $self->{revision}\n";
+      return 1;
+    }
+
+    # Check if the currently checked out branch is dirty, don't touch if it is.
+    my $is_dirty = $opts->{'ignore-untracked'} ? $self->status->is_dirty_ignore_untracked
+                                               : $self->status->is_dirty;
+    if ($is_dirty) {
+      $self->logerr("WARNING: your local working copy has changes, skipping update.",
+                    "         you may use 'git stash; ham sync; git stash pop'",
+                    "         locally to resolve the problem.");
+      return 0;
+    }
+
+    if ($head eq 'HEAD') {
+      # In detached HEAD state.
+      # Check if the latest commit is present on remote, and not lost during checkout.
+      if ($git->run('rev-list', '-n1', 'HEAD', '--not', '--tags', '--remotes')) {
+        $self->logerr("WARNING: your local detached HEAD has commits not known to the remote, skipping checkout.",
+                      "         you may use 'git checkout -b branch-name' to create a local branch",
+                      "         before trying 'ham sync' again.");
+        return 0;
+      }
+
+      print STDERR "checkout $self->{name} @ $self->{path} ($self->{revision})\n";
+      $self->checkout(@checkout);
+
+      return 1;
+    } else {
+      # Branch is checked out. Update from local copy of remote ref.
+      $cmd = $git->command('merge', '--ff-only', $commit, {quiet => 1, fatal => [-128]});
+    }
   }
 
-  my $remote_name = $self->{_remote}->{name};
-  if (not $git->rev_parse("$remote_name/$revision")
-      and not $git->rev_parse("$revision")) {
-    $self->logerr("has no branch named $revision");
-    return 0;
-  }
-
-  #$self->checkout('-b', $revision, '--track', $remote_name.'/'.$revision);
-  $self->checkout($revision);
+  $self->handle_output($cmd);
   return 1;
 }
 
