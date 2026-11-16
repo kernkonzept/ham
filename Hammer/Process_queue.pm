@@ -73,6 +73,8 @@ sub _run_next
   return 0 unless defined $next;
 
   my ($cmd, %o) = $next->();
+  # job failed before starting a process (errors are logged)
+  return 1 unless defined $cmd;
 
   sub parse_stream
   {
