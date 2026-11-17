@@ -295,9 +295,24 @@ sub extend
         die "$otherfp: Node <extend-$type ...> tries to extend non-existent $type '$name'"
           unless exists $self->{$type}{$name};
 
+        my $target_object = $self->{$type}{$name};
+
+        my %merges;
+
+        if ($type eq "project")
+          {
+            my @prev_linkfiles = @{(delete $target_object->{linkfiles}) // []};
+            my @added_linkfiles = @{(delete $extension->{linkfiles}) // []};
+
+            my %merged_linkfiles = map { $_->{dest} => $_ } @prev_linkfiles, @added_linkfiles;
+
+            $merges{linkfiles} = [ values %merged_linkfiles ];
+          }
+
         $self->{$type}{$name} = {
-          %{$self->{$type}{$name}},
-          %$extension
+          %$target_object,
+          %$extension,
+          %merges
         };
       }
   }
