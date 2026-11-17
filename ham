@@ -398,9 +398,12 @@ sub write_downloaded_projects
 
 sub unlink_linkfiles
 {
+  my $rb = repo_base();
+
   foreach my $symlink (@{get_current_linkfiles()})
     {
-      unlink $symlink if -l $symlink;
+      my $abspath = File::Spec->catfile($rb, $symlink);
+      unlink $abspath if -l $abspath;
     }
 }
 
@@ -429,6 +432,8 @@ sub update_linkfiles
             }
         }
     }
+
+  write_ham_json_file(\@linkfiles, 'linkfiles_list');
 }
 
 # load the manifest infos from .ham/manifests_json and create a project
