@@ -42,7 +42,7 @@ sub new_from_file
 
   my $self = $class->new(filepath => $file);
 
-  my $current_project = undef;
+  my @stack;
 
   my $parser = XML::Parser->new(
     Handlers => {
@@ -51,6 +51,12 @@ sub new_from_file
         my $tagname = shift;
         my %attr = @_;
 
+        my $current = { tagname => $tagname, attr => \%attr };
+        my $parent = (@stack > 0) ? $stack[0] : undef;
+
+        # Keep current context on a stack (0 => current, 1 => parent, etc..)
+        unshift @stack, $current;
+
         if (!$parser->context) # Ignore root element
           {
             die "$file: Root element should be called 'manifest'"
@@ -58,7 +64,7 @@ sub new_from_file
 
             return;
           }
-        elsif ($current_project) # Within project tag
+        elsif ($parent && $parent->{tagname} =~ /^(extend-)?project$/) # Within project or extend-project tag
           {
             if ($tagname eq "linkfile")
               {
@@ -66,7 +72,7 @@ sub new_from_file
                   unless defined($attr{src}) && $attr{src} ne ""
                   && defined($attr{dest}) && $attr{dest} ne "";
 
-                push @{$self->{project}->{$current_project}->{linkfiles}}, { %attr };
+                push @{$self->{$parent->{tagname}}->{$parent->{name}}->{linkfiles}}, { %attr };
 
                 return;
               }
@@ -96,10 +102,10 @@ sub new_from_file
                 my $name = $attr{name};
                 $name //= $attr{project_name} if $type eq "project";
 
+                $current->{name} = $name;
+
                 die "$file: Multiple <$tagname ...> with named '$name'\n"
                   if exists $self->{$tagname}->{$name};
-
-                $current_project = $name if $tagname eq "project";
 
                 if ($op eq "remove")
                   {
@@ -140,7 +146,7 @@ sub new_from_file
       End => sub {
         my ($parser, $tagname) = @_;
 
-        $current_project = undef if $tagname eq "project";
+        shift @stack;
       },
     },
   );
@@ -186,7 +192,7 @@ sub toxml
                       $instance{project_name} = $name;
                     }
 
-                  if ($prefix eq "" && @{$instance{linkfiles}})
+                  if ($prefix ne "remove-" && @{$instance{linkfiles}})
                     {
                       $inner = "";
                       $inner .= genxmltag("linkfile",undef,$_)
