@@ -24,6 +24,7 @@ use File::Spec;
 use File::Path qw(make_path remove_tree);
 use URI;
 use IO::Select;
+use IO::Handle;
 use Cwd;
 use JSON::PP;
 
@@ -1985,6 +1986,60 @@ sub print_download_trace
   }
 }
 
+# Collect change ids from a list of revisions from one project
+#
+# \param $p project
+# \param $revs array ref of revisions to look at
+# \return array of change ids found
+sub collect_changeids_from_revs
+{
+  my ($p, $revs) = @_;
+
+  my %changeids;
+
+  my $cmd = $p->git->command('cat-file', '--batch');
+
+  my ($in, $out) = ($cmd->stdin, $cmd->stdout);
+
+  $in->autoflush(1); # otherwise the line sits in Perl's buffer and both sides wait
+
+  foreach my $rev (@$revs) {
+    # Pass rev to cat-file
+    print $in "$rev\n";
+
+    # Header line contains the byte size of the info
+    # header: "<sha> <type> <size>", or "<rev> missing"
+    my $header = <$out>;
+
+    # No header: cat-file terminated early
+    die "git-cat-file terminated early"
+      unless defined $header;
+
+    # Parse header line
+    my (undef, undef, $size) = split ' ', $header;
+
+    # Size missing, probably "<rev> missing>" line
+    die "Cannot examine revision $rev"
+      unless defined $size;
+
+    # Read info about posted revision
+    read($out, my $content, $size + 1); # object plus the terminating LF
+
+    # Look for unique change ids in info
+    while ($content =~ /^(?:Change-Id|Requires-Change-Id):\s+(\S+)/mg) {
+      $changeids{$1} = 1;
+    }
+  }
+
+  # Tells cat-file to terminate
+  close $in;
+
+  # Await termination.
+  $cmd->close;
+
+  return keys %changeids;
+}
+
 ###### download-id ####################################
 $commands->add('download-id' => {
   syn => [
@@ -2082,8 +2137,7 @@ $commands->add('download-id' => {
           print "merged dependency change HEAD: $prj_name: $revs[0]\n";
         }
 
-        my $cmd = $p->git->command('cat-file', '--batch', { input => join("\n", @revs)."\n" });
-        foreach my $chid (grep { s/^(?:Change-Id|Requires-Change-Id):\s+(\S+)/$1/ } $cmd->final_output) {
+        for my $chid (collect_changeids_from_revs($p, \@revs)) {
           $new_change_ids{$chid} = 1 if not defined $done_change_ids{$chid};
         }
       }
